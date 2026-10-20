@@ -112,7 +112,8 @@ from uncommon_route.providers import (
     remove_provider,
     verify_key,
 )
-from uncommon_route.model_map import ModelMapper
+from uncommon_route.model_map import ModelMapper, ordinary_model_choices
+from uncommon_route.minimax import apply_minimax_controls, is_direct_minimax
 from uncommon_route.routing_config_store import RoutingConfigStore
 from uncommon_route.scene_store import SceneConfig, SceneStore, _serialize_scene
 from uncommon_route.connections_store import ConnectionsStore, mask_api_key, resolve_primary_connection
@@ -886,6 +887,7 @@ class UpstreamSemanticCompressor:
                 "max_tokens": task.max_tokens,
                 "stream": False,
             }
+            apply_minimax_controls(payload, target_chat_url, anthropic=False)
             try:
                 resp = await client.post(target_chat_url, json=payload, headers=headers)
             except (httpx.ConnectError, httpx.TimeoutException):
@@ -923,7 +925,11 @@ class UpstreamSemanticCompressor:
         provider_entry = self._providers.get_for_model(model_id)
         if provider_entry and provider_entry.base_url:
             target_chat_url = f"{provider_entry.base_url.rstrip('/')}/chat/completions"
-            upstream_model = resolve_upstream_model(provider_entry.name, model_id)
+            upstream_model = (
+                resolve_upstream_model(provider_entry.name, model_id)
+                if is_direct_minimax(provider_entry.base_url)
+                else model_id
+            )
         elif self._upstream_chat:
             target_chat_url = self._upstream_chat
             upstream_model = self._mapper.resolve(model_id)
@@ -2857,6 +2863,9 @@ def create_app(
             merged.update(dynamic)
         keyed_models = _providers.keyed_models()
         for model_id in keyed_models:
+            entry = _providers.get_for_model(model_id)
+            if entry is None or not is_direct_minimax(entry.base_url):
+                continue
             provider_pricing = PROVIDER_MODEL_PRICING.get(model_id)
             if provider_pricing is not None:
                 merged[model_id] = provider_pricing
@@ -2871,6 +2880,9 @@ def create_app(
         else:
             merged_caps = dict(updated.model_capabilities)
         for model_id in keyed_models:
+            entry = _providers.get_for_model(model_id)
+            if entry is None or not is_direct_minimax(entry.base_url):
+                continue
             provider_capabilities = PROVIDER_MODEL_CAPABILITIES.get(model_id)
             if provider_capabilities is not None:
                 merged_caps[model_id] = provider_capabilities
@@ -3111,7 +3123,7 @@ def create_app(
         )
         ctx_features = extract_context_features(body, step_type, prompt)
         user_keyed = _providers.keyed_models() or None
-        base_available_models = _mapper.routable_models if _mapper.discovered else list(DEFAULT_MODEL_PRICING.keys())
+        base_available_models = _mapper.routable_models if _mapper.discovered else ordinary_model_choices(list(DEFAULT_MODEL_PRICING))
         if user_keyed:
             base_available_models = _merge_available_models(base_available_models, sorted(user_keyed))
         available_models = _circuit_breaker.filter_available(base_available_models)
@@ -4145,7 +4157,7 @@ def create_app(
             step_type = routing_features.step_type
             user_keyed = _providers.keyed_models() or None
             try:
-                base_available_models = _mapper.routable_models if _mapper.discovered else list(DEFAULT_MODEL_PRICING.keys())
+                base_available_models = _mapper.routable_models if _mapper.discovered else ordinary_model_choices(list(DEFAULT_MODEL_PRICING))
                 if user_keyed:
                     base_available_models = _merge_available_models(base_available_models, sorted(user_keyed))
                 route_available_models = _circuit_breaker.filter_available(base_available_models)
@@ -4672,7 +4684,11 @@ def create_app(
 
             resolved_model = model_name
             if attempt_provider_entry:
-                resolved_model = resolve_upstream_model(attempt_provider_entry.name, model_name)
+                resolved_model = (
+                    resolve_upstream_model(attempt_provider_entry.name, model_name)
+                    if is_direct_minimax(attempt_provider_entry.base_url)
+                    else model_name
+                )
             else:
                 resolved_model = _mapper.resolve(model_name)
             attempt_upstream_body["model"] = resolved_model
@@ -4752,6 +4768,12 @@ def create_app(
                     step_type=step_type,
                     upstream_provider=_mapper.provider,
                 )
+
+            apply_minimax_controls(
+                attempt_transport_body,
+                attempt_target_chat_url,
+                anthropic=attempt_native_anthropic_transport,
+            )
 
             if attempt_provider_entry:
                 if attempt_native_anthropic_transport:

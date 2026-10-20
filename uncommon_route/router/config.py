@@ -6,6 +6,7 @@ from uncommon_route.router.types import (
     ModeConfig,
     ModelCapabilities,
     ModelPricing,
+    ModelPricingTier,
     RoutingConfig,
     RoutingMode,
     ScoringConfig,
@@ -43,10 +44,13 @@ DEFAULT_MODEL_PRICING: dict[str, ModelPricing] = {
 }
 
 PROVIDER_MODEL_PRICING: dict[str, ModelPricing] = {
+    "minimax/minimax-m3.1-flash": ModelPricing(0.15, 0.60, cached_input_price=0.015),
     "minimax/minimax-m3": ModelPricing(
+        # Upper-band estimates: no unverified input-token boundary is assumed.
         0.60,
         2.40,
         cached_input_price=0.12,
+        pricing_tiers=(ModelPricingTier("priority", 0.90, 3.60, cached_input_price=0.18),),
     ),
     "minimax/minimax-m2.7": ModelPricing(
         0.30,
@@ -57,6 +61,15 @@ PROVIDER_MODEL_PRICING: dict[str, ModelPricing] = {
 }
 
 PROVIDER_MODEL_CAPABILITIES: dict[str, ModelCapabilities] = {
+    "minimax/minimax-m3.1-flash": ModelCapabilities(
+        tool_calling=True,
+        vision=True,
+        reasoning=True,
+        context_window=1_000_000,
+        max_output_tokens=524_288,
+        input_modalities=("text", "image", "video"),
+        thinking_modes=("adaptive",),
+    ),
     "minimax/minimax-m3": ModelCapabilities(
         tool_calling=True,
         vision=True,

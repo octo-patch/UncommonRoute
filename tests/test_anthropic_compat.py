@@ -1181,10 +1181,7 @@ class TestTransportRouting:
             )
 
             assert resp.status_code == 200
-            assert set(routed["available_models"]) == {
-                "deepseek/deepseek-v3.2",
-                "minimax/minimax-m2.1",
-            }
+            assert set(routed["available_models"]) == {"deepseek/deepseek-v3.2"}
             assert routed["capability_lane"] == CapabilityLane.GENERAL
             assert resp.headers["x-uncommon-route-requested-transport"] == "anthropic-messages"
             assert resp.headers["x-uncommon-route-transport"] == "openai-chat"
@@ -1675,10 +1672,7 @@ class TestTransportRouting:
             )
 
             assert resp.status_code == 200
-            assert set(routed["available_models"]) == {
-                "minimax/minimax-m2.7",
-                "deepseek/deepseek-v3.2",
-            }
+            assert set(routed["available_models"]) == {"deepseek/deepseek-v3.2"}
             assert captured["url"] == "https://api.commonstack.ai/v1/chat/completions"
             body = captured["body"]
             assert isinstance(body, dict)
@@ -1779,8 +1773,6 @@ class TestTransportRouting:
                 "deepseek/deepseek-v3.2",
                 "anthropic/claude-haiku-4-5",
                 "anthropic/claude-sonnet-4-6",
-                "minimax/minimax-m2.1",
-                "minimax/minimax-m2.7",
             }
             assert captured["url"] == "https://api.commonstack.ai/v1/chat/completions"
             body = captured["body"]

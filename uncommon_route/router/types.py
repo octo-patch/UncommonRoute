@@ -61,6 +61,7 @@ class ModelCapabilities:
     local: bool = False
     responses: bool = False
     context_window: int | None = None
+    max_output_tokens: int | None = None
     input_modalities: tuple[str, ...] = ()
     thinking_modes: tuple[str, ...] = ()
 

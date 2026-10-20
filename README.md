@@ -273,6 +273,36 @@ Provider configuration stores the OpenAI-compatible base URL. Anthropic
 requests use the corresponding `/anthropic` base and append `/v1/messages`
 internally.
 
+New MiniMax connections offer **MiniMax-M3.1-Flash**, then **MiniMax-M3**.
+Saved custom and legacy model lists remain usable; older MiniMax text models
+are omitted from ordinary discovery suggestions. Image, speech, and video
+model entries are unaffected.
+
+Direct Flash requests use adaptive thinking with `max` effort by default;
+`low`, `medium`, `high`, `xhigh`, and `max` are accepted. The proxy removes
+unsupported `service_tier` and `reasoning_split=false` controls. Native
+Anthropic requests carry effort in `output_config.effort`; OpenAI-compatible
+requests use `reasoning_effort`. M3 supports adaptive/disabled thinking without
+an effort control. Tools, reasoning history, and image/video content are kept.
+
+Direct Flash advertises a 1,000,000-token context and 524,288-token maximum
+output. Flash costs $0.15 input / $0.015 cached input / $0.60 output per million
+tokens. M3 standard bands are $0.30/$0.06/$1.20 and $0.60/$0.12/$2.40; priority
+bands are $0.45/$0.09/$1.80 and $0.90/$0.18/$3.60 (input/cache/output).
+Until the M3 input-band boundary is verified, local estimates conservatively
+use the upper band. Flash has no priority tier or Coding Plan promise.
+
+Gateway catalogs remain authoritative for IDs, rates, context, and modalities.
+For example, OpenRouter currently publishes `minimax/minimax-m3.1-flash:free`,
+with zero catalog pricing and a 1,000,000-token context; requests use its
+`reasoning.effort` field and preserve `reasoning_details`. Commonstack models
+are taken from its live `/models` discovery; no unverified Flash slug is added.
+These gateway values are never replaced with direct MiniMax prices.
+
+Sources: [MiniMax OpenAI API](https://platform.minimax.io/docs/api-reference/text-openai-api.md),
+[MiniMax pricing](https://platform.minimax.io/docs/guides/pricing-paygo.md),
+[OpenRouter model catalog](https://openrouter.ai/api/v1/models).
+
 > UncommonRoute doesn't automatically read `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Use `init`, a saved connection, or one of the manual setup paths above.
 
 ### Routing Modes

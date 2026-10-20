@@ -45,8 +45,8 @@ class TestProviderConfig:
         entry = cfg.providers["minimax"]
         assert entry.plan == "coding-plan"
         assert entry.models == [
+            "minimax/minimax-m3.1-flash",
             "minimax/minimax-m3",
-            "minimax/minimax-m2.7",
         ]
 
     def test_add_provider_custom_url(self) -> None:
@@ -73,6 +73,10 @@ class TestProviderConfig:
         assert m3_pricing.input_price == 0.60
         assert m3_pricing.output_price == 2.40
         assert m3_pricing.cached_input_price == 0.12
+        assert m3_pricing.for_usage(1000, "priority").output_price == 3.60
+        flash = PROVIDER_MODEL_PRICING["minimax/minimax-m3.1-flash"]
+        assert (flash.input_price, flash.output_price, flash.cached_input_price) == (0.15, 0.60, 0.015)
+        assert PROVIDER_MODEL_CAPABILITIES["minimax/minimax-m3.1-flash"].max_output_tokens == 524_288
         assert m3_pricing.cache_write_price is None
 
         m27_pricing = PROVIDER_MODEL_PRICING["minimax/minimax-m2.7"]
@@ -128,7 +132,8 @@ class TestProviderConfig:
         assert "deepseek/deepseek-chat" in keyed
         assert "deepseek/deepseek-reasoner" in keyed
         assert "minimax/minimax-m3" in keyed
-        assert "minimax/minimax-m2.7" in keyed
+        assert "minimax/minimax-m3.1-flash" in keyed
+        assert "minimax/minimax-m2.7" not in keyed
 
     def test_get_for_model(self) -> None:
         add_provider("deepseek", "sk-1")

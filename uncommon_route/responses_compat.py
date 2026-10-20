@@ -20,14 +20,16 @@ def responses_to_openai_chat_request(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Convert a Responses API request into a chat completions request."""
 
+    preserve = str(raw.get("model") or "").lower().startswith(("minimax/", "minimax-m"))
     messages = json.loads(json.dumps(previous_messages or []))
     if previous_messages:
-        input_messages = _responses_input_to_messages(raw.get("input"))
+        input_messages = _responses_input_to_messages(raw.get("input"), preserve=preserve)
         messages.extend(input_messages)
     else:
         initial_messages = _build_initial_messages(
             instructions=raw.get("instructions"),
             input_value=raw.get("input"),
+            preserve=preserve,
         )
         messages.extend(initial_messages)
 
@@ -36,6 +38,13 @@ def responses_to_openai_chat_request(
         "messages": messages,
         "stream": bool(raw.get("stream")),
     }
+
+    if preserve:
+        for field in ("reasoning", "service_tier"):
+            if field in raw:
+                body[field] = raw[field]
+        if "max_output_tokens" in raw:
+            body["max_tokens"] = raw["max_output_tokens"]
 
     if raw.get("prompt_cache_key"):
         body["prompt_cache_key"] = raw.get("prompt_cache_key")
@@ -117,6 +126,8 @@ class OpenAIChatToResponsesStreamAdapter:
         self._model = str(request_body.get("model") or "")
         self._chat_response_id = ""
         self._text_parts: list[str] = []
+        self._reasoning_parts: list[str] = []
+        self._reasoning_details: list[dict[str, Any]] = []
         self._usage: dict[str, Any] | None = None
         self._tool_calls: dict[int, dict[str, Any]] = {}
 
@@ -162,6 +173,10 @@ class OpenAIChatToResponsesStreamAdapter:
             return
         choice = choices[0] if isinstance(choices[0], dict) else {}
         delta = choice.get("delta") if isinstance(choice.get("delta"), dict) else {}
+        if isinstance(delta.get("reasoning_content"), str):
+            self._reasoning_parts.append(delta["reasoning_content"])
+        if isinstance(delta.get("reasoning_details"), list):
+            self._reasoning_details.extend(delta["reasoning_details"])
         content = delta.get("content")
         if isinstance(content, str) and content:
             self._text_parts.append(content)
@@ -230,6 +245,11 @@ class OpenAIChatToResponsesStreamAdapter:
         if assistant_message is not None and normalized_tool_calls:
             assistant_message["tool_calls"] = normalized_tool_calls
         output_items.extend(tool_items)
+        if assistant_message is not None:
+            if self._reasoning_parts:
+                assistant_message["reasoning_content"] = "".join(self._reasoning_parts)
+            if self._reasoning_details:
+                assistant_message["reasoning_details"] = self._reasoning_details
         return assistant_message, output_items
 
     def _build_events(self, output_items: list[dict[str, Any]]) -> list[bytes]:
@@ -426,14 +446,14 @@ class OpenAIChatToResponsesStreamAdapter:
         return events
 
 
-def _build_initial_messages(*, instructions: Any, input_value: Any) -> list[dict[str, Any]]:
+def _build_initial_messages(*, instructions: Any, input_value: Any, preserve: bool = False) -> list[dict[str, Any]]:
     messages: list[dict[str, Any]] = []
     system_parts: list[str] = []
     instructions_text = str(instructions or "").strip()
     if instructions_text:
         system_parts.append(instructions_text)
 
-    for message in _responses_input_to_messages(input_value):
+    for message in _responses_input_to_messages(input_value, preserve=preserve):
         role = str(message.get("role") or "")
         content = message.get("content")
         text = content if isinstance(content, str) else ""
@@ -447,26 +467,41 @@ def _build_initial_messages(*, instructions: Any, input_value: Any) -> list[dict
     return messages
 
 
-def _responses_input_to_messages(input_value: Any) -> list[dict[str, Any]]:
+def _responses_input_to_messages(input_value: Any, *, preserve: bool = False) -> list[dict[str, Any]]:
     if input_value is None:
         return []
     if isinstance(input_value, str):
         return [{"role": "user", "content": input_value}]
     if isinstance(input_value, dict):
-        return _responses_input_item_to_messages(input_value)
+        return _responses_input_item_to_messages(input_value, preserve=preserve)
 
     messages: list[dict[str, Any]] = []
     if isinstance(input_value, list):
         for item in input_value:
-            messages.extend(_responses_input_item_to_messages(item))
+            converted = _responses_input_item_to_messages(item, preserve=preserve)
+            if (
+                preserve and converted and messages
+                and "reasoning_content" in messages[-1]
+                and messages[-1].get("content") is None
+                and not messages[-1].get("tool_calls")
+                and converted[0].get("role") == "assistant"
+            ):
+                messages[-1].update(converted[0])
+                messages.extend(converted[1:])
+            else:
+                messages.extend(converted)
     return messages
 
 
-def _responses_input_item_to_messages(item: Any) -> list[dict[str, Any]]:
+def _responses_input_item_to_messages(item: Any, *, preserve: bool = False) -> list[dict[str, Any]]:
     if not isinstance(item, dict):
         return []
 
     item_type = str(item.get("type") or "message")
+    if preserve and item_type == "reasoning":
+        return [{"role": "assistant", "content": None, "reasoning_content": "\n".join(
+            str(part.get("text") or "") for part in item.get("summary", [])
+        )}]
     if item_type == "function_call_output":
         return [
             {
@@ -499,7 +534,25 @@ def _responses_input_item_to_messages(item: Any) -> list[dict[str, Any]]:
     if item_type == "message" or role:
         chat_role = "system" if role in {"developer", "system"} else (role or "user")
         content = _responses_content_to_text(item.get("content"))
+        if preserve and isinstance(item.get("content"), list):
+            blocks = []
+            for block in item["content"]:
+                kind = block.get("type")
+                if kind in {"input_text", "output_text", "text"}:
+                    blocks.append({"type": "text", "text": block.get("text", "")})
+                elif kind in {"input_image", "input_video"}:
+                    key = "image_url" if kind == "input_image" else "video_url"
+                    value = block.get(key, block.get("file_id", ""))
+                    blocks.append({"type": key, key: value if isinstance(value, dict) else {"url": value}})
+                else:
+                    blocks.append(block)
+            if any(block.get("type") != "text" for block in blocks):
+                content = blocks
         message: dict[str, Any] = {"role": chat_role, "content": content}
+        if preserve:
+            for key in ("reasoning_content", "reasoning_details"):
+                if key in item:
+                    message[key] = item[key]
         tool_calls = _responses_message_tool_calls(item)
         if tool_calls:
             message["role"] = "assistant"
@@ -658,6 +711,9 @@ def _openai_message_to_responses_output(message: dict[str, Any]) -> tuple[dict[s
         )
     if assistant_message is not None and normalized_tool_calls:
         assistant_message["tool_calls"] = normalized_tool_calls
+    for key in ("reasoning_content", "reasoning_details"):
+        if assistant_message is not None and key in message:
+            assistant_message[key] = message[key]
     return assistant_message, output_items
 
 

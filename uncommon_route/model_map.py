@@ -25,7 +25,7 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import httpx
@@ -219,6 +219,23 @@ def is_routable_chat_model(model_id: str) -> bool:
     return not any(marker in core for marker in _NON_CHAT_MODEL_MARKERS)
 
 
+def ordinary_model_choices(model_ids: list[str]) -> list[str]:
+    """Keep current MiniMax text choices; explicit saved IDs remain resolvable."""
+    current = {"minimax-m3.1-flash", "minimax-m3.1-flash:free", "minimax-m3"}
+    choices = [
+        model for model in model_ids
+        if not re.match(r"(?:minimax-m\d|minimax-text-01|minimax-vl-01)", _core(model.lower()))
+        or not is_routable_chat_model(model)
+        or _core(model.lower()) in current
+    ]
+    # Stable ordering preserves other providers while putting Flash before M3.
+    positions = [i for i, model in enumerate(choices) if _core(model.lower()) in current]
+    ordered = sorted((choices[i] for i in positions), key=lambda model: "flash" not in model.lower())
+    for index, model in zip(positions, ordered):
+        choices[index] = model
+    return choices
+
+
 def _superseded_routing_models(model_ids: set[str]) -> set[str]:
     """Return routable IDs to hide when their live successor is available."""
     return {
@@ -395,6 +412,17 @@ class ModelMapper:
                         pricing,
                         has_explicit_pricing=isinstance(m.get("pricing"), dict) and bool(m.get("pricing")),
                     )
+                    if _core(model_id.lower()) in {"minimax-m3", "minimax-m3.1-flash", "minimax-m3.1-flash:free"}:
+                        # Gateway limits and modalities come from that gateway's catalog.
+                        modalities = tuple((m.get("architecture") or {}).get("input_modalities") or ())
+                        capabilities = replace(
+                            capabilities,
+                            vision="image" in modalities,
+                            reasoning=True,
+                            context_window=m.get("context_length"),
+                            max_output_tokens=(m.get("top_provider") or {}).get("max_completion_tokens"),
+                            input_modalities=modalities,
+                        )
                     provider_name = _provider_prefix(model_id) or m.get("owned_by", "unknown")
 
                     self._pool[model_id] = DiscoveredModel(
@@ -569,7 +597,7 @@ class ModelMapper:
             for model in self.available_models
             if is_routable_chat_model(model)
         ]
-        return filter_superseded_routing_models(routable)
+        return ordinary_model_choices(filter_superseded_routing_models(routable))
 
     def get_pricing(self, model_id: str) -> ModelPricing | None:
         """Look up pricing for a single model (internal or upstream ID)."""
@@ -680,7 +708,7 @@ class ModelMapper:
     def pool_table(self) -> list[dict]:
         """Full model pool for the new dashboard — provider-grouped view."""
         rows: list[dict] = []
-        for model_id in sorted(self._pool.keys()):
+        for model_id in ordinary_model_choices(sorted(self._pool.keys())):
             dm = self._pool[model_id]
             rows.append({
                 "id": dm.id,
