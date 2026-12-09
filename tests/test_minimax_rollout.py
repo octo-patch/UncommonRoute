@@ -13,13 +13,14 @@ from uncommon_route.proxy import create_app
 from uncommon_route.router.types import ModelCapabilities, ModelPricing
 
 
+M4 = "minimax/minimax-m4"
 FLASH = "minimax/minimax-m3.1-flash"
 
 
 def test_defaults_and_saved_models(tmp_path):
     path = tmp_path / "providers.json"
     path.write_text(json.dumps({"providers": {"minimax": {"api_key": "fixture"}}}))
-    assert load_providers(path).providers["minimax"].models == [FLASH, "minimax/minimax-m3"]
+    assert load_providers(path).providers["minimax"].models == [FLASH, M4, "minimax/minimax-m3"]
     saved = ["minimax/minimax-m2.5", "minimax/custom-model"]
     config = ProvidersConfig({"minimax": ProviderEntry("minimax", "fixture", "https://custom.test/v1", saved)})
     save_providers(config, path)
@@ -42,7 +43,8 @@ def test_ordinary_pool_preserves_explicit_legacy_and_media():
 
 @pytest.mark.parametrize("host", ["api.minimax.io", "api.minimaxi.com"])
 @pytest.mark.parametrize("effort", [None, "low", "medium", "high", "xhigh", "max", "none"])
-def test_flash_chat_http_boundary(monkeypatch, host, effort):
+@pytest.mark.parametrize("model,wire_id", [(FLASH, "MiniMax-M3.1-Flash"), (M4, "MiniMax-M4")])
+def test_adaptive_chat_http_boundary(monkeypatch, host, effort, model, wire_id):
     captured = []
 
     def handler(request):
@@ -53,7 +55,7 @@ def test_flash_chat_http_boundary(monkeypatch, host, effort):
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     monkeypatch.setattr("uncommon_route.proxy._get_client", lambda: client)
-    providers = ProvidersConfig({"minimax": ProviderEntry("minimax", "fixture", f"https://{host}/v1", [FLASH])})
+    providers = ProvidersConfig({"minimax": ProviderEntry("minimax", "fixture", f"https://{host}/v1", [model])})
     app = create_app(upstream="https://unused.test/v1", providers_config=providers)
     messages = [
         {"role": "user", "content": [{"type": "text", "text": "Inspect"},
@@ -64,7 +66,7 @@ def test_flash_chat_http_boundary(monkeypatch, host, effort):
         {"role": "tool", "tool_call_id": "call_1", "content": "done"},
     ]
     tools = [{"type": "function", "function": {"name": "inspect", "parameters": {"type": "object", "properties": {}}}}]
-    body = {"model": FLASH, "messages": messages, "tools": tools, "thinking": {"type": "disabled"},
+    body = {"model": model, "messages": messages, "tools": tools, "thinking": {"type": "disabled"},
             "service_tier": "priority", "reasoning_split": False}
     if effort is not None:
         body["reasoning_effort"] = effort
@@ -73,7 +75,7 @@ def test_flash_chat_http_boundary(monkeypatch, host, effort):
         assert response.status_code == 200
         url, sent = captured[-1]
         assert url == f"https://{host}/v1/chat/completions"
-        assert sent["model"] == "MiniMax-M3.1-Flash"
+        assert sent["model"] == wire_id
         assert sent["thinking"] == {"type": "adaptive"}
         assert sent["reasoning_effort"] == (effort if effort not in (None, "none") else "max")
         assert "service_tier" not in sent and "reasoning_split" not in sent
@@ -85,6 +87,7 @@ def test_flash_chat_http_boundary(monkeypatch, host, effort):
 
 @pytest.mark.parametrize("model,base,expected", [
     (FLASH, "https://api.minimax.io/v1", "MiniMax-M3.1-Flash"),
+    (M4, "https://api.minimax.io/v1", "MiniMax-M4"),
     ("minimax/minimax-m3", "https://api.minimax.io/v1", "MiniMax-M3"),
     ("minimax/minimax-m2.7", "https://api.minimax.io/v1", "MiniMax-M2.7"),
     (FLASH, "https://custom.test/v1", FLASH),
@@ -116,7 +119,7 @@ def test_anthropic_http_history_and_scope(monkeypatch, model, base, expected):
         assert response.status_code == 200
         sent = captured[-1]
         assert sent["model"] == expected
-        if model == FLASH and base == "https://api.minimax.io/v1":
+        if model in (FLASH, M4) and base == "https://api.minimax.io/v1":
             assert sent["thinking"] == {"type": "adaptive"}
             assert sent["output_config"]["effort"] == "low"
             assert "service_tier" not in sent

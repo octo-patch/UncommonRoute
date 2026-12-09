@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 
 
 FLASH = "minimax-m3.1-flash"
+DIRECT_MODELS = {FLASH: "MiniMax-M3.1-Flash", "minimax-m3": "MiniMax-M3", "minimax-m4": "MiniMax-M4"}
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 
@@ -20,10 +21,10 @@ def apply_minimax_controls(body: dict, url: str, *, anthropic: bool) -> None:
     )
     if not direct and not openrouter_flash:
         return
-    if (direct and model not in {FLASH, "minimax-m3"}) or (not direct and not openrouter_flash):
+    if (direct and model not in DIRECT_MODELS) or (not direct and not openrouter_flash):
         return
     if direct:
-        body["model"] = "MiniMax-M3.1-Flash" if model == FLASH else "MiniMax-M3"
+        body["model"] = DIRECT_MODELS[model]
     if model == "minimax-m3":
         # M3 supports thinking on/off but does not tune depth.
         body.pop("reasoning_effort", None)

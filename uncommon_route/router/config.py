@@ -44,6 +44,7 @@ DEFAULT_MODEL_PRICING: dict[str, ModelPricing] = {
 }
 
 PROVIDER_MODEL_PRICING: dict[str, ModelPricing] = {
+    "minimax/minimax-m4": ModelPricing(0.80, 3.10, cached_input_price=0.05),
     "minimax/minimax-m3.1-flash": ModelPricing(0.15, 0.60, cached_input_price=0.015),
     "minimax/minimax-m3": ModelPricing(
         # Upper-band estimates: no unverified input-token boundary is assumed.
@@ -61,6 +62,15 @@ PROVIDER_MODEL_PRICING: dict[str, ModelPricing] = {
 }
 
 PROVIDER_MODEL_CAPABILITIES: dict[str, ModelCapabilities] = {
+    "minimax/minimax-m4": ModelCapabilities(
+        tool_calling=True,
+        vision=True,
+        reasoning=True,
+        context_window=1_000_000,
+        max_output_tokens=262_144,
+        input_modalities=("text", "image", "video"),
+        thinking_modes=("adaptive",),
+    ),
     "minimax/minimax-m3.1-flash": ModelCapabilities(
         tool_calling=True,
         vision=True,

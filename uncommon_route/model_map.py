@@ -221,7 +221,7 @@ def is_routable_chat_model(model_id: str) -> bool:
 
 def ordinary_model_choices(model_ids: list[str]) -> list[str]:
     """Keep current MiniMax text choices; explicit saved IDs remain resolvable."""
-    current = {"minimax-m3.1-flash", "minimax-m3.1-flash:free", "minimax-m3"}
+    current = {"minimax-m4", "minimax-m3.1-flash", "minimax-m3.1-flash:free", "minimax-m3"}
     choices = [
         model for model in model_ids
         if not re.match(r"(?:minimax-m\d|minimax-text-01|minimax-vl-01)", _core(model.lower()))
@@ -412,7 +412,7 @@ class ModelMapper:
                         pricing,
                         has_explicit_pricing=isinstance(m.get("pricing"), dict) and bool(m.get("pricing")),
                     )
-                    if _core(model_id.lower()) in {"minimax-m3", "minimax-m3.1-flash", "minimax-m3.1-flash:free"}:
+                    if _core(model_id.lower()) in {"minimax-m4", "minimax-m3", "minimax-m3.1-flash", "minimax-m3.1-flash:free"}:
                         # Gateway limits and modalities come from that gateway's catalog.
                         modalities = tuple((m.get("architecture") or {}).get("input_modalities") or ())
                         capabilities = replace(

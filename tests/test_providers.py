@@ -46,6 +46,7 @@ class TestProviderConfig:
         assert entry.plan == "coding-plan"
         assert entry.models == [
             "minimax/minimax-m3.1-flash",
+            "minimax/minimax-m4",
             "minimax/minimax-m3",
         ]
 
