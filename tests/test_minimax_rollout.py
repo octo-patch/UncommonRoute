@@ -41,7 +41,7 @@ def test_ordinary_pool_preserves_explicit_legacy_and_media():
     assert "minimax/image-01" in [row["id"] for row in mapper.pool_table()]
 
 
-@pytest.mark.parametrize("host", ["api.minimax.io", "api.minimaxi.com"])
+@pytest.mark.parametrize("host", ["api.minimax.io", "api.minimaxi.com", "api.minimax.cn"])
 @pytest.mark.parametrize("effort", [None, "low", "medium", "high", "xhigh", "max", "none"])
 @pytest.mark.parametrize("model,wire_id", [(FLASH, "MiniMax-M3.1-Flash"), (M4, "MiniMax-M4")])
 def test_adaptive_chat_http_boundary(monkeypatch, host, effort, model, wire_id):
@@ -88,6 +88,7 @@ def test_adaptive_chat_http_boundary(monkeypatch, host, effort, model, wire_id):
 @pytest.mark.parametrize("model,base,expected", [
     (FLASH, "https://api.minimax.io/v1", "MiniMax-M3.1-Flash"),
     (M4, "https://api.minimax.io/v1", "MiniMax-M4"),
+    (M4, "https://api.minimax.cn/v1", "MiniMax-M4"),
     ("minimax/minimax-m3", "https://api.minimax.io/v1", "MiniMax-M3"),
     ("minimax/minimax-m2.7", "https://api.minimax.io/v1", "MiniMax-M2.7"),
     (FLASH, "https://custom.test/v1", FLASH),

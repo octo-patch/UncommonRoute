@@ -9,7 +9,7 @@ EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 
 def is_direct_minimax(url: str) -> bool:
-    return urlparse(url).hostname in {"api.minimax.io", "api.minimaxi.com"}
+    return urlparse(url).hostname in {"api.minimax.io", "api.minimaxi.com", "api.minimax.cn"}
 
 
 def apply_minimax_controls(body: dict, url: str, *, anthropic: bool) -> None:

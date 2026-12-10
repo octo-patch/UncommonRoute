@@ -30,6 +30,7 @@ from pathlib import Path
 
 import httpx
 
+from uncommon_route.minimax import is_direct_minimax
 from uncommon_route.router.types import ModelCapabilities, ModelPricing
 
 logger = logging.getLogger("uncommon-route")
@@ -47,8 +48,6 @@ DIRECT_PROVIDER_DOMAINS: dict[str, str] = {
     "api.openai.com": "openai",
     "api.anthropic.com": "anthropic",
     "api.deepseek.com": "deepseek",
-    "api.minimax.io": "minimax",
-    "api.minimaxi.com": "minimax",
     "api.minimax.chat": "minimax",
     "generativelanguage.googleapis.com": "google",
     "api.x.ai": "xai",
@@ -58,6 +57,8 @@ DIRECT_PROVIDER_DOMAINS: dict[str, str] = {
 
 def detect_provider(url: str) -> tuple[str, bool]:
     """Return ``(provider_name, is_gateway)`` from an upstream URL."""
+    if is_direct_minimax(url):
+        return "minimax", False
     url_lower = url.lower()
     for domain, name in GATEWAY_DOMAINS.items():
         if domain in url_lower:
